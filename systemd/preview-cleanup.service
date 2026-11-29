@@ -1,0 +1,8 @@
+[Unit]
+Description=Cleanup expired preview sites
+
+[Service]
+Type=oneshot
+Environment=SITES_DIR=/var/www/sites
+Environment=PREVIEW_DOMAIN=imhub.link
+ExecStart=/usr/local/bin/preview-cleanup.sh
