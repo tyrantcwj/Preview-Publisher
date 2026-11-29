@@ -58,6 +58,9 @@ tbody tr:hover{background:#1a2130}
 .modal .row{display:flex;gap:10px;margin-top:14px;justify-content:flex-end}
 .demo-banner{background:#2b2110;border:1px solid #4a3a17;color:var(--warn);border-radius:12px;padding:10px 16px;margin:18px 0;font-size:13.5px}
 @media(max-width:720px){.hide-sm{display:none}}
+.form-grid{display:grid;grid-template-columns:110px 1fr;gap:10px 12px;align-items:center;margin:14px 0}
+.form-grid label{color:var(--muted);font-size:13px}
+.form-grid input,.form-grid textarea{width:100%}
 </style>
 </head>
 <body>
@@ -71,6 +74,7 @@ tbody tr:hover{background:#1a2130}
       <input id="search" placeholder="搜索站点…" style="width:180px">
       <button id="refreshBtn">⟳ 刷新</button>
       <button id="updateBtn">⟳ 更新</button>
+      <button id="settingsBtn">⚙ 设置</button>
       <button id="tokenBtn">🔑 令牌</button>
     </div>
   </header>
@@ -106,6 +110,29 @@ tbody tr:hover{background:#1a2130}
     <tbody id="rows"></tbody>
   </table>
   <div class="empty" id="empty" hidden>还没有站点 — 拖个 zip 上来试试</div>
+</div>
+
+<div class="modal-bg" id="settingsModal">
+  <div class="modal" style="width:min(560px,94vw)">
+    <h3>⚙ 系统设置</h3>
+    <div class="form-grid">
+      <label>预览域名</label><input id="setDomain" placeholder="imhub.link">
+      <label>管理台域名</label><input id="setDash" placeholder="admin.imhub.link">
+      <label>默认保留(天)</label><input id="setExpire" type="number" min="1" max="365">
+      <label>上传上限(MB)</label><input id="setMax" type="number" min="1" max="2048">
+      <label>更新源</label><textarea id="setSources" rows="3" placeholder="每行一个 https:// 地址，GitHub 优先、Gitee 备用"></textarea>
+      <label>发布令牌</label>
+      <div style="display:flex;gap:8px">
+        <input id="setToken" readonly style="flex:1">
+        <button id="rotateToken">生成新令牌</button>
+      </div>
+    </div>
+    <p class="muted">版本 <b id="setVersion"></b> · 站点目录 <span id="setDir"></span></p>
+    <div class="row">
+      <button id="settingsCancel">取消</button>
+      <button class="btn-primary" id="settingsSave">保存</button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-bg" id="tokenModal">
@@ -332,6 +359,68 @@ async function checkUpdate(silent) {
     if (!silent) toast('更新检查失败');
   }
 }
+
+async function openSettings() {
+  try {
+    const r = await fetch('/api/settings', { headers: headers() });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    $('setDomain').value = d.domain || '';
+    $('setDash').value = d.dashboardHost || '';
+    $('setExpire').value = d.expireDays;
+    $('setMax').value = d.maxUploadMb;
+    $('setSources').value = (d.updateSources || []).join('\n');
+    $('setToken').value = d.publishTokenMasked || '••••';
+    $('setVersion').textContent = 'v' + (d.version || '?');
+    $('setDir').textContent = d.sitesDir || '';
+    $('settingsModal').classList.add('show');
+  } catch (e) {
+    toast('读取设置失败');
+  }
+}
+
+async function saveSettings() {
+  const body = {
+    domain: $('setDomain').value.trim(),
+    dashboardHost: $('setDash').value.trim(),
+    expireDays: Number($('setExpire').value),
+    maxUploadMb: Number($('setMax').value),
+    updateSources: $('setSources').value,
+  };
+  try {
+    const r = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { ...headers(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) { toast('保存失败：' + (await r.text()).slice(0, 120)); return; }
+    $('settingsModal').classList.remove('show');
+    toast('设置已保存并即时生效');
+    load();
+  } catch (e) {
+    toast('保存失败');
+  }
+}
+
+async function rotateToken() {
+  if (!confirm('生成新令牌后旧令牌立即失效（CLI/API 需同步更换）。继续？')) return;
+  try {
+    const r = await fetch('/api/settings/token', { method: 'POST', headers: headers() });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    $('setToken').value = d.publishToken.slice(0, 4) + '…' + d.publishToken.slice(-4);
+    state.token = d.publishToken;
+    localStorage.setItem('pp_token', d.publishToken);
+    toast('新令牌已生成并生效');
+  } catch (e) {
+    toast('生成失败');
+  }
+}
+
+$('settingsBtn').addEventListener('click', openSettings);
+$('settingsCancel').addEventListener('click', () => $('settingsModal').classList.remove('show'));
+$('settingsSave').addEventListener('click', saveSettings);
+$('rotateToken').addEventListener('click', rotateToken);
 
 load();
 checkUpdate(true);
