@@ -169,6 +169,23 @@ curl -X POST https://imhub.link/api/publish \
 - 想延长有效期：发布时 `EXPIRE_DAYS=30`，或在 `.meta.json` 里改 `expires`。
 - 删除即下线：`ssh VPS "rm -rf /var/www/sites/<name>"`。
 
+## HTTPS 证书自动化（2026-11-29 实测结论）
+
+- **ACME HTTP-01 协议链路已实测打通**：acme.sh 容器（1Panel 编排 `acme2` 可复用）→ webroot 挑战文件经本系统发布链路对外服务（公网 200 实测）→ Let's Encrypt 账户注册/订单/校验全通过。
+- **唯一堵点**：上层网关对 LE 境外验证 IP 的 80 端口连接重置（两次复现 `Connection reset by peer`），HTTP-01 无法完成最后一步。
+- 落地路径二选一：
+  1. **网关放行** `/.well-known/acme-challenge/`（或 LE 验证 IP 的 80 口）→ 直接复用 `acme2` 编排一键签发；
+  2. **DNS-01（推荐，绕开网关）**：`acme.sh --dns dns_ali -d *.imhub.link`，配阿里云 AccessKey 即可签通配符证书并自动续期（imhub.link 托管在阿里云 DNS）。
+
+## 在线更新（v1.2.0+）
+
+管理台右上角「⟳ 更新」按钮一键升级；代码源 GitHub（raw）优先、Gitee 备用：
+
+```bash
+curl -H "x-publish-token: <令牌>" https://admin.imhub.link/api/update/check   # 查版本
+curl -X POST -H "x-publish-token: <令牌>" https://admin.imhub.link/api/update/run  # 拉取并自动重启
+```
+
 ## 多层标签方案（可选，a.b.imhub.link）
 
 通配符 DNS/证书都只匹配一层标签。要任意深度：
