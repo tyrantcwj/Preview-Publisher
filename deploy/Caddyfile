@@ -1,0 +1,62 @@
+{
+	email admin@imhub.link
+	# 可选：多层标签模式（任意深度子域名）时启用 on-demand TLS
+	# on_demand_tls {
+	# 	ask http://127.0.0.1:8787/api/tls-check
+	# }
+}
+
+# 通配符证书签发（DNS-01，需要 caddy-dns/cloudflare 插件，见 caddy/Dockerfile）
+(publish_tls) {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		resolvers 1.1.1.1
+	}
+}
+
+# Web 管理台：站点列表 / 拖拽发布 / 删除续期
+imhub.link {
+	import publish_tls
+	encode zstd gzip
+	reverse_proxy api:8787
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
+	log {
+		output file /var/log/caddy/preview.log
+	}
+}
+
+# 随机三级域名：<name>.imhub.link
+# 通配符只匹配一层标签，随机前缀固定一层即可
+*.imhub.link {
+	import publish_tls
+
+	# Host 第一段标签即站点目录：swift-otter-4f2a.imhub.link → /var/www/sites/swift-otter-4f2a
+	root * /var/www/sites/{http.request.host.labels.0}
+
+	encode zstd gzip
+	try_files {path} {path}/index.html /index.html
+	file_server
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
+
+	# 随机子域不存在时给出明确 404
+	handle_errors {
+		respond "preview site not found or expired" 404
+	}
+
+	log {
+		output file /var/log/caddy/preview.log
+	}
+}
+
+# 发布 API（可选）：api.imhub.link
+api.imhub.link {
+	import publish_tls
+	reverse_proxy api:8787
+}
