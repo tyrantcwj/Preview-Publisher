@@ -32,7 +32,7 @@ TOKEN = os.environ.get("PUBLISH_TOKEN", "")
 EXPIRE_DAYS = int(os.environ.get("EXPIRE_DAYS", "7"))
 MAX_UPLOAD_MB = 200
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 UPDATE_SOURCES = [s.strip() for s in os.environ.get(
     "UPDATE_SOURCES",
     "https://raw.githubusercontent.com/tyrantcwj/Preview-Publisher/main,"
@@ -148,6 +148,45 @@ def route_host(host: str):
 def dashboard() -> HTMLResponse:
     return HTMLResponse((HERE / "dashboard.html").read_text(encoding="utf-8"),
                         headers={"Cache-Control": "no-store"})
+
+
+# ---------- settings ----------
+
+SETTINGS_FILE = HERE / "settings.json"
+DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+
+def load_settings() -> None:
+    global DOMAIN, DASHBOARD_HOST, TOKEN, EXPIRE_DAYS, MAX_UPLOAD_MB, UPDATE_SOURCES, RESERVED_NAMES
+    try:
+        cfg = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    DOMAIN = cfg.get("domain") or DOMAIN
+    DASHBOARD_HOST = cfg.get("dashboardHost") or DASHBOARD_HOST
+    if cfg.get("publishToken") is not None:
+        TOKEN = cfg["publishToken"]
+    EXPIRE_DAYS = int(cfg.get("expireDays") or EXPIRE_DAYS)
+    MAX_UPLOAD_MB = int(cfg.get("maxUploadMb") or MAX_UPLOAD_MB)
+    src = cfg.get("updateSources")
+    if isinstance(src, list) and src:
+        UPDATE_SOURCES = [s for s in src if isinstance(s, str) and s.strip()]
+    RESERVED_NAMES = {DASHBOARD_HOST.split(".")[0], "api", "www"}
+
+
+def persist_settings() -> None:
+    SETTINGS_FILE.write_text(json.dumps({
+        "domain": DOMAIN, "dashboardHost": DASHBOARD_HOST, "publishToken": TOKEN,
+        "expireDays": EXPIRE_DAYS, "maxUploadMb": MAX_UPLOAD_MB,
+        "updateSources": UPDATE_SOURCES,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def mask_token(t: str) -> str:
+    return (t[:4] + "…" + t[-4:]) if len(t) > 12 else ("•" * len(t) if t else "")
+
+
+load_settings()
 
 
 def local_version() -> str:
@@ -318,6 +357,55 @@ async def update_run(x_publish_token: str = Header("")):
     return {"updated": True, "from": source,
             "version": downloaded.get("VERSION", b"").decode("utf-8", "replace").strip(),
             "files": sorted(downloaded), "note": "服务即将自动重启"}
+
+
+@app.get("/api/settings")
+async def get_settings(x_publish_token: str = Header("")):
+    auth(x_publish_token)
+    return {"domain": DOMAIN, "dashboardHost": DASHBOARD_HOST,
+            "expireDays": EXPIRE_DAYS, "maxUploadMb": MAX_UPLOAD_MB,
+            "updateSources": UPDATE_SOURCES, "publishTokenMasked": mask_token(TOKEN),
+            "version": local_version(), "sitesDir": str(SITES)}
+
+
+@app.post("/api/settings")
+async def save_settings(payload: dict, x_publish_token: str = Header("")):
+    global DOMAIN, DASHBOARD_HOST, EXPIRE_DAYS, MAX_UPLOAD_MB, UPDATE_SOURCES, RESERVED_NAMES
+    auth(x_publish_token)
+    domain = str(payload.get("domain") or DOMAIN).lower().strip()
+    dash = str(payload.get("dashboardHost") or DASHBOARD_HOST).lower().strip()
+    if not DOMAIN_RE.match(domain):
+        raise HTTPException(status_code=400, detail="域名格式不正确")
+    if not (dash == domain or (dash.endswith("." + domain) and DOMAIN_RE.match(dash))):
+        raise HTTPException(status_code=400, detail="管理台域名需为该域名本身或其子域")
+    try:
+        expire = int(payload.get("expireDays"))
+        mx = int(payload.get("maxUploadMb"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="保留天数/上传上限需为整数")
+    if not (1 <= expire <= 365) or not (1 <= mx <= 2048):
+        raise HTTPException(status_code=400, detail="数值超出范围（保留 1-365 天，上限 1-2048 MB）")
+    src = payload.get("updateSources")
+    if isinstance(src, str):
+        src = [s.strip() for s in src.splitlines() if s.strip()]
+    if not isinstance(src, list) or not all(
+            isinstance(s, str) and s.startswith("http") for s in src):
+        raise HTTPException(status_code=400, detail="更新源需为 http(s) 地址列表")
+    DOMAIN, DASHBOARD_HOST, EXPIRE_DAYS, MAX_UPLOAD_MB = domain, dash, expire, mx
+    if src:
+        UPDATE_SOURCES = src
+    RESERVED_NAMES = {DASHBOARD_HOST.split(".")[0], "api", "www"}
+    persist_settings()
+    return await get_settings(x_publish_token)
+
+
+@app.post("/api/settings/token")
+async def rotate_token(x_publish_token: str = Header("")):
+    global TOKEN
+    auth(x_publish_token)
+    TOKEN = secrets.token_hex(16)
+    persist_settings()
+    return {"publishToken": TOKEN}
 
 
 @app.get("/api/tls-check")
