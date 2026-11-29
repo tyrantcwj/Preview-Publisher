@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview Publisher</title>
+<style>
+:root{
+  --bg:#0e1014; --panel:#161a22; --panel2:#1c2230; --line:#252c3a;
+  --text:#e8ebf2; --muted:#8b93a5; --accent:#4f8cff; --accent2:#7c5cff;
+  --ok:#2fd48f; --warn:#ffb84d; --danger:#ff5f6d;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+.logo{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent2));font-size:17px}
+.badge{font-size:12px;font-weight:600;color:#cdd6ea;background:var(--panel2);border:1px solid var(--line);padding:3px 10px;border-radius:99px}
+.tools{display:flex;gap:10px;align-items:center}
+input,button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 13px;outline:none}
+input:focus{border-color:var(--accent)}
+button{cursor:pointer;transition:.15s}
+button:hover{border-color:var(--accent);transform:translateY(-1px)}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:24px 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.stat b{font-size:24px;display:block}
+.stat span{color:var(--muted);font-size:13px}
+.drop{background:var(--panel);border:1.5px dashed var(--line);border-radius:16px;padding:30px;text-align:center;margin:8px 0 26px;transition:.2s}
+.drop.over{border-color:var(--accent);background:#182032}
+.drop-icon{font-size:34px}
+.link{color:var(--accent);cursor:pointer}
+.muted{color:var(--muted);font-size:13px}
+.name-in{width:170px;padding:6px 10px;font-size:13px}
+.progress{height:8px;border-radius:99px;background:var(--panel2);overflow:hidden;margin:14px auto 0;max-width:420px}
+.bar{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:.2s}
+.result{margin:16px auto 0;max-width:620px;background:#12251c;border:1px solid #1e4633;border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
+.result a{color:var(--ok);font-weight:600;word-break:break-all}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;background:var(--panel2)}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#1a2130}
+.site a{color:var(--text);text-decoration:none;font-weight:600}
+.site a:hover{color:var(--accent)}
+.tag{font-size:12px;padding:2px 9px;border-radius:99px;font-weight:600}
+.tag.ok{color:var(--ok);background:#12251c}
+.tag.warn{color:var(--warn);background:#2b2110}
+.tag.danger{color:var(--danger);background:#2b1315}
+.act{display:flex;gap:6px}
+.act button{padding:5px 10px;font-size:12.5px;border-radius:8px}
+.empty{padding:50px 0;text-align:center;color:var(--muted)}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;z-index:10}
+.modal-bg.show{display:grid}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(420px,92vw)}
+.modal h3{margin:0 0 12px}
+.modal .row{display:flex;gap:10px;margin-top:14px;justify-content:flex-end}
+.demo-banner{background:#2b2110;border:1px solid #4a3a17;color:var(--warn);border-radius:12px;padding:10px 16px;margin:18px 0;font-size:13.5px}
+@media(max-width:720px){.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">⚡</div> Preview Publisher
+      <span class="badge" id="domainBadge">imhub.link</span>
+    </div>
+    <div class="tools">
+      <input id="search" placeholder="搜索站点…" style="width:180px">
+      <button id="refreshBtn">⟳ 刷新</button>
+      <button id="updateBtn">⟳ 更新</button>
+      <button id="tokenBtn">🔑 令牌</button>
+    </div>
+  </header>
+
+  <div class="demo-banner" id="demoBanner" hidden>
+    演示模式：当前展示示例数据。部署到 VPS 后，本页面即为真实管理台。
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b id="statTotal">0</b><span>在线站点</span></div>
+    <div class="stat"><b id="statSoon">0</b><span>24 小时内过期</span></div>
+    <div class="stat"><b id="statSize">0 B</b><span>占用空间</span></div>
+    <div class="stat"><b id="statKeep">7 天</b><span>默认保留期</span></div>
+  </div>
+
+  <div class="drop" id="drop">
+    <div class="drop-icon">📦</div>
+    <p style="margin:8px 0 4px"><b>拖拽 zip 到这里，即时发布</b></p>
+    <p class="muted">或 <label class="link" for="file">选择 zip 文件</label>
+      &nbsp;·&nbsp; 固定名（可选）<input id="nameInput" class="name-in" placeholder="my-app-v2">
+    </p>
+    <input type="file" id="file" accept=".zip" hidden>
+    <div class="progress" id="progress" hidden><div class="bar" id="bar"></div></div>
+    <div class="result" id="result" hidden></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>站点</th><th class="hide-sm">创建时间</th><th>过期</th><th class="hide-sm">大小</th><th>操作</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden>还没有站点 — 拖个 zip 上来试试</div>
+</div>
+
+<div class="modal-bg" id="tokenModal">
+  <div class="modal">
+    <h3>发布令牌</h3>
+    <p class="muted">服务器设置 PUBLISH_TOKEN 时需要填写；只保存在本浏览器。</p>
+    <input id="tokenInput" placeholder="x-publish-token" style="width:100%">
+    <div class="row">
+      <button id="tokenCancel">取消</button>
+      <button class="btn-primary" id="tokenSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const state = { token: localStorage.getItem('pp_token') || '', sites: [], demo: false };
+
+const toDate = iso => new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+
+function fmtSize(b) {
+  if (b == null) return '—';
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (b >= 1024 && i < 3) { b /= 1024; i++; }
+  return b.toFixed(i ? 1 : 0) + ' ' + u[i];
+}
+
+function fmtRel(iso) {
+  if (!iso) return '—';
+  const diff = toDate(iso) - new Date();
+  const abs = Math.abs(diff), h = abs / 36e5;
+  let s;
+  if (h < 1) s = Math.max(1, Math.round(abs / 6e4)) + ' 分钟';
+  else if (h < 24) s = Math.round(h) + ' 小时';
+  else s = Math.round(h / 24) + ' 天';
+  return diff > 0 ? s + '后' : s + '前';
+}
+
+function fmtDate(iso) {
+  if (!iso) return '—';
+  return toDate(iso).toLocaleString('zh-CN', { hour12: false });
+}
+
+function tagFor(iso) {
+  if (!iso) return '<span class="tag ok">永久</span>';
+  const h = (toDate(iso) - new Date()) / 36e5;
+  if (h < 0) return '<span class="tag danger">已过期</span>';
+  if (h < 24) return '<span class="tag warn">' + fmtRel(iso) + '</span>';
+  return '<span class="tag ok">' + fmtRel(iso) + '</span>';
+}
+
+const headers = () => state.token ? { 'x-publish-token': state.token } : {};
+const domainOf = () => $('domainBadge').dataset.domain || 'imhub.link';
+const siteUrl = name => 'https://' + name + '.' + domainOf() + '/';
+
+async function load() {
+  try {
+    const r = await fetch('/api/sites', { headers: headers() });
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    state.demo = false;
+    state.sites = data.sites || [];
+    $('domainBadge').textContent = data.domain || 'imhub.link';
+    $('domainBadge').dataset.domain = data.domain || 'imhub.link';
+    $('statKeep').textContent = (data.expire_days || 7) + ' 天';
+    $('demoBanner').hidden = true;
+  } catch (e) {
+    state.demo = true;
+    $('demoBanner').hidden = false;
+    const now = Date.now();
+    const iso = t => new Date(t).toISOString().slice(0, 19) + 'Z';
+    state.sites = [
+      { name: 'swift-otter-4f2a', created: iso(now - 2 * 864e5), expires: iso(now + 5 * 864e5), size: 4821340 },
+      { name: 'brisk-lynx-9c31', created: iso(now - 6 * 36e5), expires: iso(now + 20 * 36e5), size: 1284300 },
+      { name: 'my-app-v2', created: iso(now - 5 * 864e5), expires: iso(now + 2 * 864e5), size: 26314222 },
+      { name: 'vivid-quartz-7e08', created: iso(now - 20 * 864e5), expires: iso(now - 3 * 864e5), size: 902331 },
+    ];
+    $('statKeep').textContent = '7 天';
+  }
+  render();
+}
+
+function render() {
+  const q = $('search').value.trim().toLowerCase();
+  const sites = state.sites.filter(s => !q || s.name.includes(q));
+  $('statTotal').textContent = state.sites.length;
+  $('statSoon').textContent = state.sites.filter(s => {
+    if (!s.expires) return false;
+    const h = (toDate(s.expires) - new Date()) / 36e5;
+    return h > 0 && h < 24;
+  }).length;
+  $('statSize').textContent = fmtSize(state.sites.reduce((a, s) => a + (s.size || 0), 0));
+
+  $('rows').innerHTML = sites.map(s => `
+    <tr>
+      <td class="site"><a href="${siteUrl(s.name)}" target="_blank">${s.name}</a>
+        <div class="muted">${s.name}.${domainOf()}</div></td>
+      <td class="hide-sm muted">${fmtDate(s.created)}</td>
+      <td>${tagFor(s.expires)}</td>
+      <td class="hide-sm muted">${fmtSize(s.size)}</td>
+      <td><div class="act">
+        <button onclick="copyUrl('${s.name}')">复制</button>
+        <button onclick="renew('${s.name}')">+7 天</button>
+        <button onclick="delSite('${s.name}')" style="color:var(--danger)">删除</button>
+      </div></td>
+    </tr>`).join('');
+  $('empty').hidden = sites.length > 0;
+}
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.textContent = msg;
+  t.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c2230;border:1px solid #252c3a;padding:10px 18px;border-radius:10px;z-index:20';
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+async function copyUrl(name) {
+  await navigator.clipboard.writeText(siteUrl(name));
+  toast('已复制 ' + siteUrl(name));
+}
+
+async function delSite(name) {
+  if (!confirm('删除 ' + name + ' ？删除后立即下线')) return;
+  if (state.demo) {
+    state.sites = state.sites.filter(s => s.name !== name);
+    render();
+    return;
+  }
+  await fetch('/api/sites/' + name, { method: 'DELETE', headers: headers() });
+  load();
+}
+
+async function renew(name) {
+  if (state.demo) { toast('演示模式：已模拟延长'); return; }
+  await fetch('/api/sites/' + name + '/renew', { method: 'POST', headers: headers() });
+  load();
+  toast(name + ' 有效期已延长');
+}
+
+function upload(file) {
+  const name = $('nameInput').value.trim();
+  const fd = new FormData();
+  fd.append('file', file);
+  $('result').hidden = true;
+  $('progress').hidden = false;
+  $('bar').style.width = '0%';
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/publish' + (name ? '?name=' + encodeURIComponent(name) : ''));
+  for (const [k, v] of Object.entries(headers())) xhr.setRequestHeader(k, v);
+  xhr.upload.onprogress = e => {
+    if (e.lengthComputable) $('bar').style.width = (e.loaded / e.total * 100) + '%';
+  };
+  xhr.onload = () => {
+    $('progress').hidden = true;
+    $('result').hidden = false;
+    if (xhr.status >= 300) {
+      $('result').innerHTML = '<span style="color:var(--danger)">发布失败：' + xhr.responseText + '</span>';
+      return;
+    }
+    const d = JSON.parse(xhr.responseText);
+    $('result').innerHTML = '🎉 发布成功 → <a href="' + d.url + '" target="_blank">' + d.url + '</a>' +
+      ' <button data-url="' + d.url + '" class="copy-btn">复制</button>';
+    $('result').querySelector('.copy-btn').onclick = ev => {
+      navigator.clipboard.writeText(ev.target.dataset.url);
+      toast('已复制');
+    };
+    load();
+  };
+  xhr.onerror = () => {
+    $('progress').hidden = true;
+    $('result').hidden = false;
+    $('result').innerHTML = '<span style="color:var(--danger)">网络错误，发布失败</span>';
+  };
+  xhr.send(fd);
+}
+
+$('file').addEventListener('change', e => e.target.files[0] && upload(e.target.files[0]));
+$('refreshBtn').addEventListener('click', load);
+$('search').addEventListener('input', render);
+
+const drop = $('drop');
+['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.add('over');
+}));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.remove('over');
+}));
+drop.addEventListener('drop', e => {
+  const f = e.dataTransfer.files[0];
+  if (f) upload(f);
+});
+
+$('tokenBtn').addEventListener('click', () => {
+  $('tokenInput').value = state.token;
+  $('tokenModal').classList.add('show');
+});
+$('updateBtn').addEventListener('click', () => checkUpdate(false));
+$('tokenCancel').addEventListener('click', () => $('tokenModal').classList.remove('show'));
+$('tokenSave').addEventListener('click', () => {
+  state.token = $('tokenInput').value.trim();
+  localStorage.setItem('pp_token', state.token);
+  $('tokenModal').classList.remove('show');
+  load();
+});
+
+async function checkUpdate(silent) {
+  try {
+    const r = await fetch('/api/update/check', { headers: headers() });
+    const d = await r.json();
+    if (d.current) $('updateBtn').textContent = 'v' + d.current;
+    if (!d.latest) { if (!silent) toast('更新源不可达，请稍后重试'); return; }
+    if (d.upToDate) { if (!silent) toast('已是最新版本 v' + d.current); return; }
+    if (!confirm('发现新版本 v' + d.latest + '（当前 v' + d.current + '），立即更新并重启服务？')) return;
+    const r2 = await fetch('/api/update/run', { method: 'POST', headers: headers() });
+    if (!r2.ok) { toast('更新失败：' + (await r2.text())); return; }
+    toast('更新成功，服务重启中…约 10 秒后自动刷新');
+    setTimeout(() => location.reload(), 10000);
+  } catch (e) {
+    if (!silent) toast('更新检查失败');
+  }
+}
+
+load();
+checkUpdate(true);
+setInterval(load, 30000);
+</script>
+</body>
+</html>
