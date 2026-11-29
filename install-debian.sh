@@ -404,7 +404,7 @@ TOKEN = os.environ.get("PUBLISH_TOKEN", "")
 EXPIRE_DAYS = int(os.environ.get("EXPIRE_DAYS", "7"))
 MAX_UPLOAD_MB = 200
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 UPDATE_SOURCES = [s.strip() for s in os.environ.get(
     "UPDATE_SOURCES",
     "https://raw.githubusercontent.com/tyrantcwj/Preview-Publisher/main,"
@@ -505,6 +505,45 @@ def route_host(host: str):
 def dashboard() -> HTMLResponse:
     return HTMLResponse((HERE / "dashboard.html").read_text(encoding="utf-8"),
                         headers={"Cache-Control": "no-store"})
+
+
+# ---------- settings ----------
+
+SETTINGS_FILE = HERE / "settings.json"
+DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+
+def load_settings() -> None:
+    global DOMAIN, DASHBOARD_HOST, TOKEN, EXPIRE_DAYS, MAX_UPLOAD_MB, UPDATE_SOURCES, RESERVED_NAMES
+    try:
+        cfg = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    DOMAIN = cfg.get("domain") or DOMAIN
+    DASHBOARD_HOST = cfg.get("dashboardHost") or DASHBOARD_HOST
+    if cfg.get("publishToken") is not None:
+        TOKEN = cfg["publishToken"]
+    EXPIRE_DAYS = int(cfg.get("expireDays") or EXPIRE_DAYS)
+    MAX_UPLOAD_MB = int(cfg.get("maxUploadMb") or MAX_UPLOAD_MB)
+    src = cfg.get("updateSources")
+    if isinstance(src, list) and src:
+        UPDATE_SOURCES = [s for s in src if isinstance(s, str) and s.strip()]
+    RESERVED_NAMES = {DASHBOARD_HOST.split(".")[0], "api", "www"}
+
+
+def persist_settings() -> None:
+    SETTINGS_FILE.write_text(json.dumps({
+        "domain": DOMAIN, "dashboardHost": DASHBOARD_HOST, "publishToken": TOKEN,
+        "expireDays": EXPIRE_DAYS, "maxUploadMb": MAX_UPLOAD_MB,
+        "updateSources": UPDATE_SOURCES,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def mask_token(t: str) -> str:
+    return (t[:4] + "…" + t[-4:]) if len(t) > 12 else ("•" * len(t) if t else "")
+
+
+load_settings()
 
 
 def local_version() -> str:
@@ -670,6 +709,55 @@ async def update_run(x_publish_token: str = Header("")):
             "files": sorted(downloaded), "note": "服务即将自动重启"}
 
 
+@app.get("/api/settings")
+async def get_settings(x_publish_token: str = Header("")):
+    auth(x_publish_token)
+    return {"domain": DOMAIN, "dashboardHost": DASHBOARD_HOST,
+            "expireDays": EXPIRE_DAYS, "maxUploadMb": MAX_UPLOAD_MB,
+            "updateSources": UPDATE_SOURCES, "publishTokenMasked": mask_token(TOKEN),
+            "version": local_version(), "sitesDir": str(SITES)}
+
+
+@app.post("/api/settings")
+async def save_settings(payload: dict, x_publish_token: str = Header("")):
+    global DOMAIN, DASHBOARD_HOST, EXPIRE_DAYS, MAX_UPLOAD_MB, UPDATE_SOURCES, RESERVED_NAMES
+    auth(x_publish_token)
+    domain = str(payload.get("domain") or DOMAIN).lower().strip()
+    dash = str(payload.get("dashboardHost") or DASHBOARD_HOST).lower().strip()
+    if not DOMAIN_RE.match(domain):
+        raise HTTPException(status_code=400, detail="域名格式不正确")
+    if not (dash == domain or (dash.endswith("." + domain) and DOMAIN_RE.match(dash))):
+        raise HTTPException(status_code=400, detail="管理台域名需为该域名本身或其子域")
+    try:
+        expire = int(payload.get("expireDays"))
+        mx = int(payload.get("maxUploadMb"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="保留天数/上传上限需为整数")
+    if not (1 <= expire <= 365) or not (1 <= mx <= 2048):
+        raise HTTPException(status_code=400, detail="数值超出范围（保留 1-365 天，上限 1-2048 MB）")
+    src = payload.get("updateSources")
+    if isinstance(src, str):
+        src = [s.strip() for s in src.splitlines() if s.strip()]
+    if not isinstance(src, list) or not all(
+            isinstance(s, str) and s.startswith("http") for s in src):
+        raise HTTPException(status_code=400, detail="更新源需为 http(s) 地址列表")
+    DOMAIN, DASHBOARD_HOST, EXPIRE_DAYS, MAX_UPLOAD_MB = domain, dash, expire, mx
+    if src:
+        UPDATE_SOURCES = src
+    RESERVED_NAMES = {DASHBOARD_HOST.split(".")[0], "api", "www"}
+    persist_settings()
+    return await get_settings(x_publish_token)
+
+
+@app.post("/api/settings/token")
+async def rotate_token(x_publish_token: str = Header("")):
+    global TOKEN
+    auth(x_publish_token)
+    TOKEN = secrets.token_hex(16)
+    persist_settings()
+    return {"publishToken": TOKEN}
+
+
 @app.get("/api/tls-check")
 async def tls_check(domain: str = Query(...)):
     label = domain.lower().removesuffix("." + DOMAIN)
@@ -764,6 +852,9 @@ tbody tr:hover{background:#1a2130}
 .modal .row{display:flex;gap:10px;margin-top:14px;justify-content:flex-end}
 .demo-banner{background:#2b2110;border:1px solid #4a3a17;color:var(--warn);border-radius:12px;padding:10px 16px;margin:18px 0;font-size:13.5px}
 @media(max-width:720px){.hide-sm{display:none}}
+.form-grid{display:grid;grid-template-columns:110px 1fr;gap:10px 12px;align-items:center;margin:14px 0}
+.form-grid label{color:var(--muted);font-size:13px}
+.form-grid input,.form-grid textarea{width:100%}
 </style>
 </head>
 <body>
@@ -777,6 +868,7 @@ tbody tr:hover{background:#1a2130}
       <input id="search" placeholder="搜索站点…" style="width:180px">
       <button id="refreshBtn">⟳ 刷新</button>
       <button id="updateBtn">⟳ 更新</button>
+      <button id="settingsBtn">⚙ 设置</button>
       <button id="tokenBtn">🔑 令牌</button>
     </div>
   </header>
@@ -812,6 +904,29 @@ tbody tr:hover{background:#1a2130}
     <tbody id="rows"></tbody>
   </table>
   <div class="empty" id="empty" hidden>还没有站点 — 拖个 zip 上来试试</div>
+</div>
+
+<div class="modal-bg" id="settingsModal">
+  <div class="modal" style="width:min(560px,94vw)">
+    <h3>⚙ 系统设置</h3>
+    <div class="form-grid">
+      <label>预览域名</label><input id="setDomain" placeholder="imhub.link">
+      <label>管理台域名</label><input id="setDash" placeholder="admin.imhub.link">
+      <label>默认保留(天)</label><input id="setExpire" type="number" min="1" max="365">
+      <label>上传上限(MB)</label><input id="setMax" type="number" min="1" max="2048">
+      <label>更新源</label><textarea id="setSources" rows="3" placeholder="每行一个 https:// 地址，GitHub 优先、Gitee 备用"></textarea>
+      <label>发布令牌</label>
+      <div style="display:flex;gap:8px">
+        <input id="setToken" readonly style="flex:1">
+        <button id="rotateToken">生成新令牌</button>
+      </div>
+    </div>
+    <p class="muted">版本 <b id="setVersion"></b> · 站点目录 <span id="setDir"></span></p>
+    <div class="row">
+      <button id="settingsCancel">取消</button>
+      <button class="btn-primary" id="settingsSave">保存</button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-bg" id="tokenModal">
@@ -1038,6 +1153,68 @@ async function checkUpdate(silent) {
     if (!silent) toast('更新检查失败');
   }
 }
+
+async function openSettings() {
+  try {
+    const r = await fetch('/api/settings', { headers: headers() });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    $('setDomain').value = d.domain || '';
+    $('setDash').value = d.dashboardHost || '';
+    $('setExpire').value = d.expireDays;
+    $('setMax').value = d.maxUploadMb;
+    $('setSources').value = (d.updateSources || []).join('\n');
+    $('setToken').value = d.publishTokenMasked || '••••';
+    $('setVersion').textContent = 'v' + (d.version || '?');
+    $('setDir').textContent = d.sitesDir || '';
+    $('settingsModal').classList.add('show');
+  } catch (e) {
+    toast('读取设置失败');
+  }
+}
+
+async function saveSettings() {
+  const body = {
+    domain: $('setDomain').value.trim(),
+    dashboardHost: $('setDash').value.trim(),
+    expireDays: Number($('setExpire').value),
+    maxUploadMb: Number($('setMax').value),
+    updateSources: $('setSources').value,
+  };
+  try {
+    const r = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { ...headers(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) { toast('保存失败：' + (await r.text()).slice(0, 120)); return; }
+    $('settingsModal').classList.remove('show');
+    toast('设置已保存并即时生效');
+    load();
+  } catch (e) {
+    toast('保存失败');
+  }
+}
+
+async function rotateToken() {
+  if (!confirm('生成新令牌后旧令牌立即失效（CLI/API 需同步更换）。继续？')) return;
+  try {
+    const r = await fetch('/api/settings/token', { method: 'POST', headers: headers() });
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    $('setToken').value = d.publishToken.slice(0, 4) + '…' + d.publishToken.slice(-4);
+    state.token = d.publishToken;
+    localStorage.setItem('pp_token', d.publishToken);
+    toast('新令牌已生成并生效');
+  } catch (e) {
+    toast('生成失败');
+  }
+}
+
+$('settingsBtn').addEventListener('click', openSettings);
+$('settingsCancel').addEventListener('click', () => $('settingsModal').classList.remove('show'));
+$('settingsSave').addEventListener('click', saveSettings);
+$('rotateToken').addEventListener('click', rotateToken);
 
 load();
 checkUpdate(true);
