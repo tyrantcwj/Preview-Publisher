@@ -1,0 +1,27 @@
+# 1Panel 模式 compose：只跑后端，TLS/反代交给 1Panel 的 OpenResty
+# 用法: docker compose --env-file deploy/.env -f deploy/docker-compose.1panel.yml up -d --build
+services:
+  api:
+    build: ../server
+    container_name: preview-api
+    restart: unless-stopped
+    # 加入 1Panel 网络后可直接用 http://preview-api:8787 反代，无需映射宿主机端口
+    # 网络名以实际为准（docker network ls | grep 1panel），常见为 1panel-network
+    # 若没有 1panel 网络，删掉下方 networks 段并放开 ports：
+    # ports:
+    #   - "8787:8787"
+    environment:
+      PUBLISH_TOKEN: ${PUBLISH_TOKEN:-}
+      PREVIEW_DOMAIN: ${PREVIEW_DOMAIN:-imhub.link}
+      DASHBOARD_HOST: ${DASHBOARD_HOST:-}
+      EXPIRE_DAYS: ${EXPIRE_DAYS:-7}
+    volumes:
+      - sites:/var/www/sites
+
+volumes:
+  sites:
+
+networks:
+  default:
+    external: true
+    name: 1panel-network
