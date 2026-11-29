@@ -1,0 +1,37 @@
+services:
+  caddy:
+    build: ../caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CF_API_TOKEN: ${CF_API_TOKEN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sites:/var/www/sites
+      - caddy_data:/data
+      - caddy_config:/config
+      - caddy_logs:/var/log/caddy
+    depends_on:
+      - api
+
+  api:
+    build: ../server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      PUBLISH_TOKEN: ${PUBLISH_TOKEN:-}
+      PREVIEW_DOMAIN: ${PREVIEW_DOMAIN:-imhub.link}
+      DASHBOARD_HOST: ${DASHBOARD_HOST:-}
+      EXPIRE_DAYS: ${EXPIRE_DAYS:-7}
+    volumes:
+      - sites:/var/www/sites
+
+volumes:
+  sites:
+  caddy_data:
+  caddy_config:
+  caddy_logs:
